@@ -61,7 +61,7 @@ export default function TeamPage() {
       {created && (
         <div className="notice">
           Compte créé pour <strong>{created.email}</strong>. Mot de passe provisoire (affiché une seule fois) :{' '}
-          <strong>{created.temporaryPassword}</strong>. La double authentification sera configurée à sa première connexion.
+          <strong>{created.temporaryPassword}</strong>. Il pourra activer la double authentification dans « Mon compte ».
         </div>
       )}
       <div className="card table-wrap">

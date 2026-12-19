@@ -35,6 +35,10 @@ services:
       PORT: 3000
       DATABASE_URL: postgres://baroda:${POSTGRES_PASSWORD}@postgres:5432/baroda
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      SERVER_INFO_DIR: /run/baroda
+    volumes:
+      # Clé publique de déploiement et état des mises à jour, affichés dans le panneau (lecture seule).
+      - /etc/baroda/public:/run/baroda:ro
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }   # journaux techniques limités

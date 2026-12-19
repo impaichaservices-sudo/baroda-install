@@ -16,21 +16,23 @@ describe('Administration', () => {
   const api = () => request(t.app.getHttpServer());
   const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-  /** Crée un administrateur, configure sa double authentification et renvoie son jeton. */
+  /** Crée un administrateur, active sa double authentification depuis « Mon compte » et renvoie son jeton. */
   async function adminSession(role: 'super_admin' | 'admin' | 'moderator' | 'support') {
     const email = `${role}.${(seq += 1)}.${randomUUID().slice(0, 6)}@baroda.test`;
     const password = 'mot-de-passe-solide-123';
     const hash = await t.app.get(CryptoService).hashSecret(password);
     await t.pool.query('INSERT INTO admins (email, password_hash, role) VALUES ($1, $2, $3)', [email, hash, role]);
+    // Double authentification facultative : le mot de passe suffit tant qu'elle n'est pas activée.
     const first = await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email, password }).expect(200);
-    expect(first.body.setupRequired).toBe(true);
-    expect(first.body.otpauthUrl).toContain('otpauth://totp/');
+    expect(first.body.accessToken).toEqual(expect.any(String));
+    const start = await api().post('/v1/admin/auth/totp/start').set(bearer(first.body.accessToken)).expect(200);
+    expect(start.body.otpauthUrl).toContain('otpauth://totp/');
     const confirmed = await api()
       .post('/v1/admin/auth/totp/confirm')
       .set('X-Forwarded-For', freshIp())
-      .send({ setupToken: first.body.setupToken, code: totpCode(first.body.secret) })
+      .send({ setupToken: start.body.setupToken, code: totpCode(start.body.secret) })
       .expect(200);
-    return { token: confirmed.body.accessToken as string, email, password, secret: first.body.secret as string };
+    return { token: confirmed.body.accessToken as string, email, password, secret: start.body.secret as string };
   }
 
   beforeAll(async () => {
@@ -184,7 +186,17 @@ describe('Administration', () => {
       const res = await api().post('/v1/admin/admins').set(bearer(sa.token)).send({ email: `nouveau${seq}@baroda.test`, role: 'moderator' }).expect(201);
       expect(res.body.temporaryPassword).toEqual(expect.any(String));
       const login = await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email: `nouveau${seq}@baroda.test`, password: res.body.temporaryPassword }).expect(200);
-      expect(login.body.setupRequired).toBe(true);
+      expect(login.body.admin.role).toBe('moderator');
+    });
+
+    it('la double authentification se désactive avec le mot de passe, puis le mot de passe seul suffit', async () => {
+      const s = await adminSession('support');
+      expect((await api().get('/v1/admin/auth/security').set(bearer(s.token)).expect(200)).body).toEqual({ totpEnabled: true });
+      await api().post('/v1/admin/auth/totp/disable').set(bearer(s.token)).send({ password: 'faux' }).expect(401);
+      await api().post('/v1/admin/auth/totp/disable').set(bearer(s.token)).send({ password: s.password }).expect(204);
+      const login = await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email: s.email, password: s.password }).expect(200);
+      expect(login.body.accessToken).toEqual(expect.any(String));
+      expect((await api().get('/v1/admin/auth/security').set(bearer(login.body.accessToken)).expect(200)).body).toEqual({ totpEnabled: false });
     });
 
     it('chaque action est inscrite au journal d’audit', async () => {

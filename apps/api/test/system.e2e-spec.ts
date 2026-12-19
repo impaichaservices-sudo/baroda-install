@@ -5,7 +5,6 @@
 import request from 'supertest';
 import { CryptoService } from '../src/common/crypto.service';
 import { IntegrationsService } from '../src/common/integrations.service';
-import { totpCode } from '../src/modules/admin/totp';
 import { freshIp, registerCompleteUser, startApp, TestApp } from './helpers/app';
 import { testConfig } from './helpers/config';
 
@@ -47,16 +46,11 @@ describe('Mise en route depuis le panneau', () => {
     await api().post('/v1/admin/setup').set('X-Forwarded-For', freshIp()).send({ email: OWNER, password: PASSWORD }).expect(409);
   });
 
-  it('le propriétaire se connecte et configure la double authentification', async () => {
+  it('le propriétaire se connecte avec son mot de passe (double authentification facultative)', async () => {
     const first = await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email: OWNER, password: PASSWORD }).expect(200);
-    expect(first.body.setupRequired).toBe(true);
-    const ok = await api()
-      .post('/v1/admin/auth/totp/confirm')
-      .set('X-Forwarded-For', freshIp())
-      .send({ setupToken: first.body.setupToken, code: totpCode(first.body.secret) })
-      .expect(200);
-    expect(ok.body.admin.role).toBe('super_admin');
-    ownerToken = ok.body.accessToken;
+    expect(first.body.admin.role).toBe('super_admin');
+    ownerToken = first.body.accessToken;
+    await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email: OWNER, password: 'mauvais-mot-de-passe' }).expect(401);
   });
 
   it('sans clés LiveKit, un appel répond « non configuré » ; avec les clés du panneau, il démarre', async () => {
@@ -115,16 +109,35 @@ describe('Mise en route depuis le panneau', () => {
     expect(await t.app.get(IntegrationsService).fcm()).toBeUndefined();
   });
 
+  it('affiche la clé de déploiement et l’état des mises à jour déposés par le serveur', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'baroda-info-'));
+    writeFileSync(join(dir, 'deploy_key.pub'), 'ssh-ed25519 AAAATEST baroda-server-deploy\n');
+    writeFileSync(join(dir, 'repo.txt'), 'compte/depot\n');
+    writeFileSync(join(dir, 'update-status.json'), '{"state":"up_to_date","access":"public","commit":"abc1234","checkedAt":"2026-12-19T15:00:00Z"}');
+    const other = await startApp({ ...testConfig(), serverInfoDir: dir });
+    try {
+      const login = await request(other.app.getHttpServer()).post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email: OWNER, password: PASSWORD }).expect(200);
+      const res = await request(other.app.getHttpServer()).get('/v1/admin/system/updates').set(bearer(login.body.accessToken)).expect(200);
+      expect(res.body).toEqual({
+        available: true,
+        repo: 'compte/depot',
+        deployKey: 'ssh-ed25519 AAAATEST baroda-server-deploy',
+        status: { state: 'up_to_date', access: 'public', commit: 'abc1234', checkedAt: '2026-12-19T15:00:00Z' },
+      });
+    } finally {
+      await other.close();
+    }
+    expect((await api().get('/v1/admin/system/updates').set(bearer(ownerToken)).expect(200)).body).toEqual({ available: false });
+  });
+
   it('seul le Super Admin voit les intégrations et les clés de récupération', async () => {
     const email = 'admin.simple@baroda.test';
     const hash = await t.app.get(CryptoService).hashSecret(PASSWORD);
     await t.pool.query("INSERT INTO admins (email, password_hash, role) VALUES ($1, $2, 'admin')", [email, hash]);
-    const first = await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email, password: PASSWORD }).expect(200);
-    const s = await api()
-      .post('/v1/admin/auth/totp/confirm')
-      .set('X-Forwarded-For', freshIp())
-      .send({ setupToken: first.body.setupToken, code: totpCode(first.body.secret) })
-      .expect(200);
+    const s = await api().post('/v1/admin/auth/login').set('X-Forwarded-For', freshIp()).send({ email, password: PASSWORD }).expect(200);
     await api().get('/v1/admin/integrations').set(bearer(s.body.accessToken)).expect(403);
     await api().get('/v1/admin/system/recovery-keys').set(bearer(s.body.accessToken)).expect(403);
     await api().get('/v1/admin/integrations').expect(401);

@@ -4,17 +4,25 @@
 #   API_DOMAIN=api.exemple.com ADMIN_DOMAIN=admin.exemple.com ADMIN_EMAIL=vous@exemple.com \
 #   REPO_URL=https://github.com/compte/depot.git bash install.sh
 #
-# Le script peut être relancé sans risque : il met le code à jour et redémarre les services,
-# sans jamais régénérer les secrets existants.
+# Le script peut être relancé sans risque (sans aucune variable) : il met le code à jour et redémarre
+# les services, sans jamais régénérer les secrets existants :  cd /opt/baroda && git pull && bash infra/install.sh
 # Journal complet : /var/log/baroda-install.log
 set -Eeuo pipefail
 
+# Relance sur un serveur déjà installé : les valeurs sont reprises de l'installation précédente.
+APP_DIR="${APP_DIR:-/opt/baroda}"
+if [ -f "$APP_DIR/infra/.env.prod" ]; then
+  previous() { grep -E "^$1=" "$APP_DIR/infra/.env.prod" | head -n1 | cut -d= -f2-; }
+  API_DOMAIN="${API_DOMAIN:-$(previous API_DOMAIN)}"
+  ADMIN_DOMAIN="${ADMIN_DOMAIN:-$(previous ADMIN_DOMAIN)}"
+  ADMIN_EMAIL="${ADMIN_EMAIL:-$(previous ADMIN_SETUP_EMAIL)}"
+  REPO_URL="${REPO_URL:-$(git -C "$APP_DIR" remote get-url origin)}"
+fi
 : "${API_DOMAIN:?API_DOMAIN manquant}"
 : "${ADMIN_DOMAIN:?ADMIN_DOMAIN manquant}"
 : "${ADMIN_EMAIL:?ADMIN_EMAIL manquant}"
 : "${REPO_URL:?REPO_URL manquant}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
-APP_DIR="${APP_DIR:-/opt/baroda}"
 DNS_WAIT_HOURS="${DNS_WAIT_HOURS:-24}"
 
 exec > >(tee -a /var/log/baroda-install.log) 2>&1
@@ -24,7 +32,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 step "1/8 Paquets système"
 apt-get update -y
-apt-get install -y --no-install-recommends ca-certificates curl git openssl ufw fail2ban unattended-upgrades dnsutils
+apt-get install -y --no-install-recommends ca-certificates curl git openssh-client openssl ufw fail2ban unattended-upgrades dnsutils
 systemctl enable --now fail2ban unattended-upgrades || true
 
 step "2/8 Mémoire d'appoint (swap 2 Go, utile pendant la construction)"
@@ -54,6 +62,22 @@ else
   git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$APP_DIR"
 fi
 cd "$APP_DIR/infra"
+
+# Informations pour les mises à jour automatiques, et clé de déploiement GitHub (lecture seule).
+REPO_SLUG="$(echo "$REPO_URL" | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')"
+install -d -m 755 /etc/baroda /etc/baroda/public
+cat > /etc/baroda/install.env <<EOF
+REPO_SLUG=$REPO_SLUG
+REPO_BRANCH=$REPO_BRANCH
+APP_DIR=$APP_DIR
+EOF
+if [ ! -f /etc/baroda/deploy_key ]; then
+  ssh-keygen -q -t ed25519 -N '' -C "baroda-server-deploy" -f /etc/baroda/deploy_key
+fi
+cp /etc/baroda/deploy_key.pub /etc/baroda/public/deploy_key.pub
+echo "$REPO_SLUG" > /etc/baroda/public/repo.txt
+[ -f /etc/baroda/public/update-status.json ] || echo '{"state":"never","access":"none","commit":"","checkedAt":""}' > /etc/baroda/public/update-status.json
+chmod 644 /etc/baroda/public/*
 
 step "6/8 Secrets (générés une seule fois, sur ce serveur)"
 ENV_FILE="$APP_DIR/infra/.env.prod"
@@ -138,6 +162,27 @@ mkdir -p /var/backups/baroda && chmod 700 /var/backups/baroda
 cat > /etc/cron.d/baroda-backup <<'EOF'
 40 2 * * * root docker exec baroda-postgres-1 pg_dump -U baroda baroda | gzip > /var/backups/baroda/baroda-$(date +\%F).sql.gz && find /var/backups/baroda -name '*.sql.gz' -mtime +14 -delete
 EOF
+
+# Mises à jour automatiques : vérification de GitHub toutes les 5 minutes.
+cat > /etc/systemd/system/baroda-update.service <<EOF
+[Unit]
+Description=Mise à jour automatique de BARODA depuis GitHub
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $APP_DIR/infra/update.sh
+EOF
+cat > /etc/systemd/system/baroda-update.timer <<'EOF'
+[Unit]
+Description=Vérifie les mises à jour de BARODA toutes les 5 minutes
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now baroda-update.timer
 
 # Vérification finale : l'API doit répondre en HTTPS.
 for _ in $(seq 1 30); do

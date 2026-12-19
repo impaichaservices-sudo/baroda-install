@@ -9,6 +9,22 @@ interface Status {
   fcm: { configured: boolean; source: 'admin' | 'server' | null; projectId?: string; clientEmail?: string };
 }
 
+interface Updates {
+  available: boolean;
+  repo?: string | null;
+  deployKey?: string | null;
+  status?: { state: string; access: string; commit: string; checkedAt: string } | null;
+}
+
+const UPDATE_LABELS: Record<string, string> = {
+  never: 'Pas encore vérifié',
+  up_to_date: 'À jour',
+  updating: 'Mise à jour en cours…',
+  updated: 'Mis à jour',
+  failed: 'Échec de la dernière mise à jour (l’ancienne version continue de tourner)',
+  no_access: 'GitHub inaccessible : ajoutez la clé ci-dessous au dépôt',
+};
+
 const CHECK_LABELS: Record<string, string> = {
   ok: 'Clés vérifiées auprès de LiveKit : les appels sont prêts.',
   invalid_keys: 'Enregistré, mais LiveKit refuse ces clés : vérifiez la clé et le secret.',
@@ -23,10 +39,12 @@ export default function IntegrationsPage() {
   const [lk, setLk] = useState({ url: '', apiKey: '', apiSecret: '' });
   const [fcmJson, setFcmJson] = useState('');
   const [keys, setKeys] = useState<Record<string, string> | null>(null);
+  const [updates, setUpdates] = useState<Updates | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<Status>('/admin/integrations').then(setStatus).catch((e) => setError((e as Error).message));
+    api<Updates>('/admin/system/updates').then(setUpdates).catch(() => undefined);
   }, []);
 
   async function run(fn: () => Promise<void>) {
@@ -124,6 +142,31 @@ export default function IntegrationsPage() {
           <button className="primary" disabled={busy || !fcmJson}>Enregistrer la clé Firebase</button>
         </div>
       </form>
+
+      {updates?.available && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h2>Mises à jour automatiques</h2>
+          <div>
+            <span className={updates.status?.state === 'failed' || updates.status?.state === 'no_access' ? 'badge pink' : 'badge dark'}>
+              {UPDATE_LABELS[updates.status?.state ?? 'never'] ?? updates.status?.state}
+            </span>{' '}
+            {updates.status?.commit && <span className="muted">version {updates.status.commit}</span>}
+            {updates.status?.checkedAt && <span className="muted"> · vérifié le {new Date(updates.status.checkedAt).toLocaleString('fr-FR', { timeZone: 'Africa/Bamako' })}</span>}
+          </div>
+          <div className="muted">
+            Le serveur vérifie le dépôt GitHub {updates.repo} toutes les 5 minutes et se met à jour tout seul.
+            {updates.status?.access === 'public'
+              ? ' Le dépôt est lu en public : pour le passer en privé, ajoutez d’abord cette clé dans GitHub (dépôt, Settings, Deploy keys, Add deploy key, sans cocher « Allow write access »).'
+              : ' Accès par la clé de déploiement ci-dessous.'}
+          </div>
+          {updates.deployKey && (
+            <label className="field">
+              Clé de déploiement du serveur (publique, lecture seule)
+              <code className="secret">{updates.deployKey}</code>
+            </label>
+          )}
+        </div>
+      )}
 
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <h2>Clés de sauvegarde du serveur</h2>

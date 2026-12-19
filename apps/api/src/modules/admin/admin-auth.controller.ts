@@ -33,6 +33,10 @@ export class TotpConfirmDto {
   @Matches(/^\d{6}$/) code: string;
 }
 
+export class PasswordOnlyDto {
+  @IsString() @Length(1, 200) password: string;
+}
+
 export class ChangePasswordDto {
   @IsString() @Length(1, 200) currentPassword: string;
   @IsString() @Length(12, 200, { message: 'Le mot de passe doit contenir au moins 12 caractères.' }) newPassword: string;
@@ -51,25 +55,42 @@ export class AdminAuthService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Mot de passe + code de double authentification. À la première connexion, la double authentification est configurée. */
+  /**
+   * Mot de passe, puis code de double authentification si l'administrateur l'a activée.
+   * La double authentification est facultative au démarrage : chacun peut l'activer dans « Mon compte ».
+   */
   async login(dto: AdminLoginDto) {
     const [admin] = await this.db.select().from(admins).where(eq(admins.email, dto.email.toLowerCase()));
     const passwordOk = admin ? await this.crypto.verifySecret(dto.password, admin.passwordHash) : false;
     if (!admin || !admin.active || !passwordOk) throw new UnauthorizedException(INVALID);
-
-    if (!admin.totpSecretEncrypted) {
-      const secret = generateTotpSecret();
-      await this.redis.set(`admin_totp_setup:${admin.id}`, this.crypto.encrypt(secret), 'EX', 600);
-      const setupToken = await this.jwt.signAsync(
-        { sub: admin.id, typ: 'admin_setup' },
-        { expiresIn: 600, audience: 'baroda-admin' },
-      );
-      return { setupRequired: true, setupToken, secret, otpauthUrl: otpauthUrl(secret, admin.email) };
+    if (admin.totpSecretEncrypted) {
+      if (!dto.code) return { totpRequired: true };
+      if (!verifyTotp(this.crypto.decrypt(admin.totpSecretEncrypted), dto.code)) throw new UnauthorizedException(INVALID);
     }
-    if (!dto.code) return { totpRequired: true };
-    if (!verifyTotp(this.crypto.decrypt(admin.totpSecretEncrypted), dto.code)) throw new UnauthorizedException(INVALID);
-    await this.audit.log(admin.id, 'admin.login');
+    await this.audit.log(admin.id, 'admin.login', undefined, { totp: Boolean(admin.totpSecretEncrypted) });
     return this.session(admin.id, admin.email, admin.role);
+  }
+
+  /** Début de l'activation de la double authentification (depuis « Mon compte »). */
+  async startTotp(adminId: string) {
+    const [admin] = await this.db.select().from(admins).where(eq(admins.id, adminId));
+    const secret = generateTotpSecret();
+    await this.redis.set(`admin_totp_setup:${admin.id}`, this.crypto.encrypt(secret), 'EX', 600);
+    const setupToken = await this.jwt.signAsync({ sub: admin.id, typ: 'admin_setup' }, { expiresIn: 600, audience: 'baroda-admin' });
+    return { setupToken, secret, otpauthUrl: otpauthUrl(secret, admin.email) };
+  }
+
+  async security(adminId: string) {
+    const [admin] = await this.db.select().from(admins).where(eq(admins.id, adminId));
+    return { totpEnabled: Boolean(admin?.totpSecretEncrypted) };
+  }
+
+  /** Désactivation : mot de passe actuel exigé. */
+  async disableTotp(adminId: string, password: string) {
+    const [admin] = await this.db.select().from(admins).where(eq(admins.id, adminId));
+    if (!(await this.crypto.verifySecret(password, admin.passwordHash))) throw new UnauthorizedException('Mot de passe incorrect.');
+    await this.db.update(admins).set({ totpSecretEncrypted: null }).where(eq(admins.id, adminId));
+    await this.audit.log(adminId, 'admin.totp_disabled', { type: 'admin', id: adminId });
   }
 
   async confirmTotp(dto: TotpConfirmDto) {
@@ -136,6 +157,27 @@ export class AdminAuthController {
   @UseGuards(AdminGuard)
   me(@CurrentAdmin() admin: AdminContext) {
     return admin;
+  }
+
+  @Get('security')
+  @UseGuards(AdminGuard)
+  security(@CurrentAdmin() admin: AdminContext) {
+    return this.auth.security(admin.adminId);
+  }
+
+  @Post('totp/start')
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  startTotp(@CurrentAdmin() admin: AdminContext) {
+    return this.auth.startTotp(admin.adminId);
+  }
+
+  @Post('totp/disable')
+  @HttpCode(204)
+  @UseGuards(AdminGuard)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  async disableTotp(@CurrentAdmin() admin: AdminContext, @Body() dto: PasswordOnlyDto) {
+    await this.auth.disableTotp(admin.adminId, dto.password);
   }
 
   @Post('password')

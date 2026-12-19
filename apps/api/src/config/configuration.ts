@@ -16,6 +16,8 @@ export interface AppConfig {
   adminOrigin?: string;
   /** Si renseignée, seule cette adresse peut créer le premier Super Admin depuis le panneau. */
   adminSetupEmail?: string;
+  /** Dossier (lecture seule) où le serveur dépose la clé de déploiement et l'état des mises à jour. */
+  serverInfoDir?: string;
   /** Serveur média LiveKit. Sans ces trois valeurs, les appels répondent « non configurés ». */
   livekit?: { url: string; apiKey: string; apiSecret: string };
   /** Durée de sonnerie avant « pas de réponse ». */
@@ -55,6 +57,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     refreshTokenTtlDays: Number(env.REFRESH_TOKEN_TTL_DAYS ?? 60),
     adminOrigin: env.ADMIN_ORIGIN || undefined,
     adminSetupEmail: env.ADMIN_SETUP_EMAIL?.trim().toLowerCase() || undefined,
+    serverInfoDir: env.SERVER_INFO_DIR || undefined,
     livekit:
       env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET
         ? { url: env.LIVEKIT_URL, apiKey: env.LIVEKIT_API_KEY, apiSecret: env.LIVEKIT_API_SECRET }

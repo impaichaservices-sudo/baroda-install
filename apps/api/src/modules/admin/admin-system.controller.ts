@@ -16,6 +16,8 @@ import { Throttle } from '@nestjs/throttler';
 import { IsEmail, IsString, Length, Matches } from 'class-validator';
 import { sql } from 'drizzle-orm';
 import { RoomServiceClient } from 'livekit-server-sdk';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { CryptoService } from '../../common/crypto.service';
 import { FcmConfig, IntegrationsService } from '../../common/integrations.service';
 import { APP_CONFIG, AppConfig } from '../../config/configuration';
@@ -150,6 +152,24 @@ export class AdminSystemController {
       PHONE_HASH_KEY: this.config.phoneHashKey,
       DATA_ENCRYPTION_KEY: this.config.dataEncryptionKey.toString('base64'),
     };
+  }
+
+  /** Mises à jour automatiques : dépôt suivi, clé de déploiement (publique) à ajouter sur GitHub, dernier état. */
+  @Get('system/updates')
+  @UseGuards(AdminGuard)
+  @Roles()
+  async updates() {
+    const dir = this.config.serverInfoDir;
+    if (!dir) return { available: false };
+    const read = (name: string) => readFile(join(dir, name), 'utf8').then((v) => v.trim()).catch(() => null);
+    const [deployKey, repo, statusRaw] = await Promise.all([read('deploy_key.pub'), read('repo.txt'), read('update-status.json')]);
+    let status: Record<string, string> | null = null;
+    try {
+      status = statusRaw ? JSON.parse(statusRaw) : null;
+    } catch {
+      status = null;
+    }
+    return { available: true, repo, deployKey, status };
   }
 
   /** Vérifie les clés auprès de LiveKit (liste des salles). N'empêche pas l'enregistrement. */

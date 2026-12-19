@@ -54,7 +54,7 @@ export class AdminGuard implements CanActivate {
     }
     if (payload.typ !== 'admin') throw new UnauthorizedException('Session administrateur expirée.');
     const [admin] = await this.db.select().from(admins).where(eq(admins.id, payload.sub));
-    if (!admin || !admin.active || !admin.totpSecretEncrypted) {
+    if (!admin || !admin.active) {
       throw new UnauthorizedException('Session administrateur expirée.');
     }
     const allowed = this.reflector.getAllAndOverride<AdminRole[] | undefined>(ROLES_KEY, [

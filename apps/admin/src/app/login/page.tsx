@@ -70,7 +70,7 @@ export default function LoginPage() {
         </div>
         <ErrorBox error={error} />
         {created && step === 'password' && (
-          <div className="notice">Compte créé. Connectez-vous, puis configurez la double authentification.</div>
+          <div className="notice">Compte créé. Connectez-vous avec votre adresse et votre mot de passe.</div>
         )}
         {step === 'password' && (
           <>

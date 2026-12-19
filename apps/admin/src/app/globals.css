@@ -1,0 +1,70 @@
+/* Charte BARODA : bleu nuit, bleu profond, rose vif, blanc, gris. Aucun vert. */
+:root {
+  --navy: #10172f;
+  --deep: #17234a;
+  --pink: #f51f62;
+  --pink-button: #e0185a;
+  --pink-text: #c8124d;
+  --pink-soft: #fde3eb;
+  --gray-bg: #f3f4f7;
+  --gray-text: #6b7280;
+  --dark-text: #4b5263;
+  --border: #e1e4ec;
+  --white: #ffffff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--navy);
+  background: var(--gray-bg);
+  font-size: 14px;
+}
+a { color: var(--pink-text); }
+h1 { font-size: 24px; margin: 0 0 4px; font-weight: 800; }
+h2 { font-size: 16px; margin: 0 0 12px; font-weight: 800; }
+.muted { color: var(--gray-text); }
+.layout { display: flex; min-height: 100vh; flex-wrap: wrap; }
+.sidebar {
+  background: var(--navy); color: #fff; width: 230px; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px;
+}
+.sidebar .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 3px; margin: 0 8px 20px; }
+.sidebar .brand img { width: 34px; height: 34px; border-radius: 9px; }
+.sidebar a { color: #c3c8dc; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+.sidebar a.active, .sidebar a:hover { background: rgba(255,255,255,0.08); color: #fff; }
+.sidebar .who { margin-top: auto; font-size: 12px; color: #9aa1bf; padding: 12px; }
+.content { flex: 999 1 560px; min-width: 0; padding: 28px; display: flex; flex-direction: column; gap: 18px; }
+.card { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.stat .value { font-size: 28px; font-weight: 800; }
+.stat .label { color: var(--gray-text); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--dark-text); padding: 10px; border-bottom: 1px solid var(--border); }
+td { padding: 10px; border-bottom: 1px solid #eef0f4; vertical-align: top; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: #fafbfc; }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #e4e7f2; color: var(--deep); }
+.badge.pink { background: var(--pink-soft); color: var(--pink-text); }
+.badge.dark { background: var(--navy); color: #fff; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+input, select, textarea {
+  font: inherit; padding: 10px 12px; border-radius: 10px; border: 1.5px solid #dde0e8; background: #fff; color: var(--navy); min-height: 42px;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--pink-button); outline-offset: 1px; }
+button {
+  font: inherit; font-weight: 700; border-radius: 999px; padding: 10px 18px; min-height: 42px; cursor: pointer;
+  border: 1.5px solid #dde0e8; background: #fff; color: var(--navy);
+}
+button.primary { background: var(--pink-button); color: #fff; border-color: var(--pink-button); }
+button.danger { color: var(--pink-text); border-color: #f9b8cc; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.error { background: var(--pink-soft); color: var(--pink-text); padding: 10px 14px; border-radius: 10px; font-weight: 600; }
+.notice { background: #e9ebf3; color: var(--dark-text); padding: 10px 14px; border-radius: 10px; }
+label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 13px; color: var(--dark-text); }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
+.bars div { flex: 1; max-width: 28px; background: var(--pink); border-radius: 3px 3px 0 0; min-height: 2px; }
+.login { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--navy); padding: 20px; }
+.login .card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 14px; }
+code.secret { word-break: break-all; background: var(--gray-bg); padding: 8px; border-radius: 8px; display: block; }
+@media (max-width: 720px) { .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; } .sidebar .who { display: none; } }

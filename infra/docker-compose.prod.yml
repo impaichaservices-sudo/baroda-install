@@ -1,0 +1,74 @@
+# BARODA — production sur un seul serveur (Linux, Docker).
+# Avant de lancer : copier infra/.env.prod.example en infra/.env.prod et remplir chaque valeur.
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baroda
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: baroda
+      TZ: Africa/Bamako
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baroda"]
+      interval: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Données temporaires uniquement : rien n'est écrit sur disque.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD}"]
+
+  api:
+    build: ../apps/api
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    env_file: .env.prod
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://baroda:${POSTGRES_PASSWORD}@postgres:5432/baroda
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }   # journaux techniques limités
+
+  admin:
+    build:
+      context: ../apps/admin
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}/v1
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [api, admin]
+    ports: ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+    volumes:
+      - ./nginx/baroda.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot
+
+  # Serveur média auto-hébergé (facultatif : sinon LiveKit Cloud, voir docs/DEPLOIEMENT.md).
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    profiles: ["selfhosted-media"]
+    command: ["--config", "/etc/livekit.yaml"]
+    network_mode: host
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+
+volumes:
+  pgdata:
+  certbot-www:

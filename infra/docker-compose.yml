@@ -1,0 +1,21 @@
+# Environnement de développement BARODA : PostgreSQL 16 + Redis 7.
+# Mots de passe de développement uniquement : à changer en production.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: baroda
+      POSTGRES_PASSWORD: baroda
+      POSTGRES_DB: baroda
+      TZ: Africa/Bamako
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # aucune donnée temporaire écrite sur disque
+    ports:
+      - "6379:6379"
+volumes:
+  pgdata:

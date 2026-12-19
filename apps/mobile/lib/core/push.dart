@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
+import '../firebase_options.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 
 import 'api_client.dart';
@@ -20,7 +21,9 @@ class PushManager {
 
   Future<void> init() async {
     try {
-      await Firebase.initializeApp();
+      final options = DefaultFirebaseOptions.currentPlatform;
+      if (options == null) throw StateError('plateforme non configurée');
+      await Firebase.initializeApp(options: options);
       _ready = true;
     } catch (e) {
       debugPrint('Firebase non configuré : notifications push désactivées ($e)');
@@ -53,7 +56,7 @@ class PushManager {
 /// Reçu même application fermée (Android). Doit rester une fonction de premier niveau.
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await handleData(message.data);
 }
 

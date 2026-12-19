@@ -27,7 +27,8 @@ class HomeScreen extends ConsumerWidget {
             onRefresh: () async {
               ref.invalidate(contactsProvider);
               ref.invalidate(notificationsProvider);
-              await ref.refresh(meProvider.future);
+              ref.invalidate(meProvider);
+              await ref.read(meProvider.future);
             },
             child: ListView(padding: const EdgeInsets.all(20), children: [
               Row(children: [

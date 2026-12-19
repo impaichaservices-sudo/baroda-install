@@ -53,14 +53,19 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
-      - run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://api.barodaa.com/v1' }}
+      # Une version par type de processeur : beaucoup plus légère qu'un APK universel.
+      # arm64-v8a : téléphones récents (presque tous) ; armeabi-v7a : anciens téléphones.
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=API_URL=${{ vars.API_URL || 'https://api.barodaa.com/v1' }}
+      - run: ls -lh build/app/outputs/flutter-apk/
       - uses: actions/upload-artifact@v4
-        with: { name: baroda-android-apk, path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk }
-      # APK de test téléchargeable directement depuis un téléphone (page « Releases » du dépôt).
-      - name: Publier l'APK de test
+        with: { name: baroda-android-apk, path: apps/mobile/build/app/outputs/flutter-apk/*.apk }
+      # APK de test téléchargeables directement depuis un téléphone (page « Releases » du dépôt).
+      - name: Publier les APK de test
         if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           tag="android-${GITHUB_SHA::7}"
-          cp build/app/outputs/flutter-apk/app-release.apk baroda-test.apk
-          gh release create "$tag" baroda-test.apk --title "BARODA Android (test) $tag" --notes "APK de test, signé avec une clé de développement." --prerelease
+          out=build/app/outputs/flutter-apk
+          cp "$out/app-arm64-v8a-release.apk" baroda-test.apk
+          cp "$out/app-armeabi-v7a-release.apk" baroda-test-ancien-telephone.apk
+          gh release create "$tag" baroda-test.apk baroda-test-ancien-telephone.apk --title "BARODA Android (test) $tag" --notes "baroda-test.apk : téléphones récents. baroda-test-ancien-telephone.apk : si le premier ne s'installe pas." --prerelease
